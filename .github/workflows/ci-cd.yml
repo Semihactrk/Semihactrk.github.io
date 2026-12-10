@@ -1,0 +1,70 @@
+name: CI/CD
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  # ---------- CI: her push'ta kodu kontrol et ----------
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Kodu indir
+        uses: actions/checkout@v4
+
+      - name: Node kur
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: HTML kontrolü
+        run: npx --yes html-validate index.html
+
+      - name: JavaScript sözdizimi kontrolü
+        run: |
+          for f in *.js; do
+            node --check "$f"
+            echo "$f OK"
+          done
+
+      - name: Görsel yolları kontrolü
+        run: |
+          missing=0
+          for p in $(grep -ohE "images/[A-Za-z0-9_./-]+\.(jpg|jpeg|png|gif|svg|webp)" *.html *.js *.css | sort -u); do
+            if [ ! -f "$p" ]; then
+              echo "Eksik dosya: $p"
+              missing=1
+            fi
+          done
+          exit $missing
+
+      - name: Yayın paketini hazırla
+        if: github.event_name != 'pull_request'
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: .
+
+  # ---------- CD: kontroller geçerse otomatik yayınla ----------
+  deploy:
+    needs: check
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: GitHub Pages'e yayınla
+        id: deployment
+        uses: actions/deploy-pages@v4
